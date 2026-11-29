@@ -155,6 +155,9 @@ namespace ZImage {
             auto qkv_proj   = std::dynamic_pointer_cast<Linear>(blocks["qkv"]);
             auto out_proj   = std::dynamic_pointer_cast<Linear>(blocks["out"]);
 
+            if (out_proj->has_quantized_weight()) {
+                out_proj->set_scale(1.f / 16.f);
+            }
             if (sd_backend_is(ctx->backend, "ROCm") || sd_backend_is(ctx->backend, "OpenCL")) {
                 out_proj->set_scale(1.f / 16.f);
                 out_proj->set_force_prec_f32(true);

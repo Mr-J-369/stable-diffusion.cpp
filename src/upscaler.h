@@ -2,6 +2,7 @@
 #define __SD_UPSCALER_H__
 
 #include "core/ggml_extend_backend.h"
+#include "core/parallel.h"
 #include "core/tensor.hpp"
 #include "model/upscaler/esrgan.hpp"
 #include "model_manager.h"
@@ -17,6 +18,7 @@ struct UpscalerGGML {
     std::shared_ptr<ESRGAN> esrgan_upscaler;
     std::string esrgan_path;
     int n_threads;
+    sd::ParallelExecutor tensor_executor;
     bool direct                 = false;
     int tile_size               = 128;
     size_t max_graph_vram_bytes = 0;

@@ -440,6 +440,7 @@ SDVersion ModelLoader::get_sd_version() const {
     bool has_output_block_311        = false;
     bool has_output_block_71         = false;
     bool has_attn_1024               = false;
+    bool has_sdxl_add_embedding      = false;
 
     for (auto& [name, tensor_storage] : tensor_storage_map) {
         if (tensor_storage.name.find("model.diffusion_model.double_blocks.") != std::string::npos ||
@@ -536,6 +537,7 @@ SDVersion ModelLoader::get_sd_version() const {
             has_img_emb = true;
         }
         if (tensor_storage.name.find("model.diffusion_model.input_blocks.") != std::string::npos ||
+            tensor_storage.name.find("model.diffusion_model.down_blocks.") != std::string::npos ||
             tensor_storage.name.find("unet.down_blocks.") != std::string::npos) {
             is_unet = true;
             if (has_multiple_encoders) {
@@ -549,6 +551,12 @@ SDVersion ModelLoader::get_sd_version() const {
             if (is_unet) {
                 is_xl = true;
             }
+        }
+        // A standalone SDXL UNet (--diffusion-model) identifies the family by its added
+        // text/time embedding; its middle/output blocks mirror an all-in-one SDXL checkpoint.
+        if (tensor_storage.name.find("model.diffusion_model.add_embedding.") != std::string::npos ||
+            tensor_storage.name.find("model.diffusion_model.label_emb.0.0.") != std::string::npos) {
+            has_sdxl_add_embedding = true;
         }
         if (tensor_storage.name.find("model.diffusion_model.input_blocks.8.0.time_mixer.mix_factor") != std::string::npos) {
             return VERSION_SVD;
@@ -596,6 +604,11 @@ SDVersion ModelLoader::get_sd_version() const {
             return VERSION_WAN2_2_TI2V;
         }
         return VERSION_WAN2;
+    }
+    if (has_sdxl_add_embedding &&
+        tensor_storage_map.find("model.diffusion_model.conv_in.weight") != tensor_storage_map.end() &&
+        tensor_storage_map.find("model.diffusion_model.down_blocks.0.resnets.0.norm1.weight") != tensor_storage_map.end()) {
+        is_xl = true;
     }
     bool is_inpaint = input_block_weight.ne[2] == 9;
     bool is_ip2p    = input_block_weight.ne[2] == 8;

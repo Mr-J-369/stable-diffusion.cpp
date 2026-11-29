@@ -938,26 +938,27 @@ namespace LLM {
             int64_t N       = x->ne[2];
             auto proj       = std::dynamic_pointer_cast<Linear>(blocks["proj"]);
 
-            std::vector<ggml_tensor*> qkv_vec;
+            ggml_tensor *q, *k, *v;
             if (llama_cpp_style) {
                 auto q_proj = std::dynamic_pointer_cast<Linear>(blocks["q_proj"]);
                 auto k_proj = std::dynamic_pointer_cast<Linear>(blocks["k_proj"]);
                 auto v_proj = std::dynamic_pointer_cast<Linear>(blocks["v_proj"]);
 
-                auto q = q_proj->forward(ctx, x);
-                auto k = k_proj->forward(ctx, x);
-                auto v = v_proj->forward(ctx, x);
-
-                qkv_vec = {q, k, v};
+                q = ggml_reshape_4d(ctx->ggml_ctx, q_proj->forward(ctx, x), head_dim, num_heads, n_token, N);
+                k = ggml_reshape_4d(ctx->ggml_ctx, k_proj->forward(ctx, x), head_dim, num_heads, n_token, N);
+                v = ggml_reshape_4d(ctx->ggml_ctx, v_proj->forward(ctx, x), head_dim, num_heads, n_token, N);
             } else {
-                auto qkv_proj = std::dynamic_pointer_cast<Linear>(blocks["qkv"]);
-                auto qkv      = qkv_proj->forward(ctx, x);
-                qkv_vec       = split_qkv(ctx->ggml_ctx, qkv);
+                auto qkv_proj  = std::dynamic_pointer_cast<Linear>(blocks["qkv"]);
+                auto qkv       = qkv_proj->forward(ctx, x);
+                auto qkv_dim   = qkv->ne[0] / 3;
+                auto split_qkv = [&](int i) {
+                    return ggml_view_4d(ctx->ggml_ctx, qkv, head_dim, qkv_dim / head_dim, qkv->ne[1], qkv->ne[2] * qkv->ne[3],
+                                        head_dim * qkv->nb[0], qkv->nb[1], qkv->nb[2], i * qkv_dim * qkv->nb[0]);
+                };
+                q = split_qkv(0);
+                k = split_qkv(1);
+                v = split_qkv(2);
             }
-
-            auto q = ggml_reshape_4d(ctx->ggml_ctx, qkv_vec[0], head_dim, num_heads, qkv_vec[0]->ne[1], qkv_vec[0]->ne[2]);  // [N, n_token, n_head, d_head]
-            auto k = ggml_reshape_4d(ctx->ggml_ctx, qkv_vec[1], head_dim, num_heads, qkv_vec[1]->ne[1], qkv_vec[1]->ne[2]);  // [N, n_token, n_head, d_head]
-            auto v = ggml_reshape_4d(ctx->ggml_ctx, qkv_vec[2], head_dim, num_heads, qkv_vec[2]->ne[1], qkv_vec[2]->ne[2]);  // [N, n_token, n_head, d_head]
 
             GGML_ASSERT(positions->type == GGML_TYPE_I32 && head_dim % 4 == 0);
             int sections[GGML_MROPE_SECTIONS] = {
