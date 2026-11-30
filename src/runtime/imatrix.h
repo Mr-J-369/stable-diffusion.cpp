@@ -30,6 +30,11 @@ public:
     bool collect_imatrix(struct ggml_tensor* t, bool ask, void* user_data);
     void save_imatrix(std::string fname, int ncall = -1) const;
     bool load_imatrix(const char* fname);
+    void reset() {
+        std::lock_guard<std::mutex> lock(mutex_);
+        stats_.clear();
+        last_call_ = 0;
+    }
     std::vector<float> get_values(const std::string& key) const {
         auto it = stats_.find(key);
         if (it != stats_.end()) {
@@ -41,5 +46,10 @@ public:
 };
 
 IMatrixCollector& get_imatrix_collector();
+
+// Runtime tensors carry loader prefixes ("model.diffusion_model.layers.0..."), while
+// convert-time lookups use the bare checkpoint names ("layers.0..."). Normalizing both
+// sides through this helper keeps collection keys and lookup keys identical.
+std::string normalize_imatrix_key(std::string name);
 
 #endif  // __SD_RUNTIME_IMATRIX_H__

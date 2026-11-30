@@ -50,7 +50,7 @@ bool IMatrixCollector::collect_imatrix(struct ggml_tensor* t, bool ask, void* us
     if (src0 == nullptr || src1 == nullptr) {
         return false;
     }
-    std::string wname = filter_tensor_name(src0->name);
+    std::string wname = normalize_imatrix_key(filter_tensor_name(src0->name));
 
     // when ask is true, the scheduler wants to know if we are interested in data from this tensor
     // if we return true, a follow-up call will be made with ask=false in which we can do the actual collection
@@ -66,6 +66,10 @@ bool IMatrixCollector::collect_imatrix(struct ggml_tensor* t, bool ask, void* us
         return true;
     }
     std::lock_guard<std::mutex> lock(mutex_);
+
+    // Runtime tensors carry the loader prefix; convert-time lookups use the bare
+    // checkpoint name. Store under the normalized key so both sides agree.
+    const std::string key = normalize_imatrix_key(wname);
 
     // copy the data from the GPU memory if needed
     const bool is_host = src1->buffer == NULL || ggml_backend_buffer_is_host(src1->buffer);
@@ -95,7 +99,7 @@ bool IMatrixCollector::collect_imatrix(struct ggml_tensor* t, bool ask, void* us
         ids_.resize(ggml_nbytes(ids));
         ggml_backend_tensor_get(ids, ids_.data(), 0, ggml_nbytes(ids));
 
-        auto& e = stats_[wname];
+        auto& e = stats_[key];
 
         ++e.ncall;
 
@@ -135,7 +139,7 @@ bool IMatrixCollector::collect_imatrix(struct ggml_tensor* t, bool ask, void* us
             }
         }
     } else {
-        auto& e = stats_[wname];
+        auto& e = stats_[key];
         if (e.values.empty()) {
             e.values.resize(src1->ne[0], 0);
             e.counts.resize(src1->ne[0], 0);
@@ -162,6 +166,22 @@ bool IMatrixCollector::collect_imatrix(struct ggml_tensor* t, bool ask, void* us
         }
     }
     return true;
+}
+
+std::string normalize_imatrix_key(std::string name) {
+    static const char* runtime_prefixes[] = {
+        "model.diffusion_model.",
+        "model.high_noise_diffusion_model.",
+        "diffusion_model.",
+    };
+    for (const char* prefix : runtime_prefixes) {
+        const size_t len = std::strlen(prefix);
+        if (name.size() >= len && name.compare(0, len, prefix) == 0) {
+            name.erase(0, len);
+            break;
+        }
+    }
+    return name;
 }
 
 bool load_imatrix(const char* imatrix_path) {

@@ -1254,7 +1254,10 @@ bool ModelLoader::load_tensors(on_new_tensor_cb_t on_new_tensor_cb,
                             return;
                         }
                         std::string processed_name = convert_tensor_name(tensor_storage.name, imatrix_version);
-                        std::vector<float> imatrix = get_imatrix_collector().get_values(processed_name);
+                        std::vector<float> imatrix = get_imatrix_collector().get_values(normalize_imatrix_key(processed_name));
+                        if (!imatrix.empty() && imatrix.size() != (size_t)tensor_storage.ne[0]) {
+                            imatrix.clear();
+                        }
                         convert_tensor(const_cast<void*>(target_buf),
                                        tensor_storage.type,
                                        const_cast<void*>(convert_buf),
