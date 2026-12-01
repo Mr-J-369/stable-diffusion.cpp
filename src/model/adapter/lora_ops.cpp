@@ -65,7 +65,18 @@ ggml_tensor* ggml_ext_lokr_forward(
     ggml_tensor* hb;
 
     if (!is_conv) {
-        int batch          = (int)h->ne[1];
+        // h may be [q, L, N]-style activations rather than plain [q, batch].
+        // Fold all trailing dims into the batch axis so the Kronecker math
+        // below runs tokenwise, then restore the original trailing dims on
+        // the output so it matches what ggml_ext_linear would produce.
+        int64_t h_ne1 = h->ne[1];
+        int64_t h_ne2 = h->ne[2];
+        int64_t h_ne3 = h->ne[3];
+        int64_t h_n   = ggml_nelements(h) / (h->ne[0] * h_ne1);
+        if (h_n != 1) {
+            h = ggml_reshape_2d(ctx, h, h->ne[0], h_ne1 * h_n);
+        }
+        int batch          = (int)(h_ne1 * h_n);
         int merge_batch_uq = batch;
         int merge_batch_vp = batch;
 
@@ -119,6 +130,9 @@ ggml_tensor* ggml_ext_lokr_forward(
 
         ggml_tensor* hc  = ggml_transpose(ctx, hc_t);
         ggml_tensor* out = ggml_reshape_2d(ctx, ggml_cont(ctx, hc), up * vp, batch);
+        if (h_n != 1) {
+            out = ggml_reshape_4d(ctx, out, up * vp, h_ne1, h_ne2, h_ne3);
+        }
         return ggml_ext_scale(ctx, out, scale);
     } else {
         int batch = (int)h->ne[3];
