@@ -211,7 +211,7 @@ static bool load_unscaled_f8_for_export(ModelLoader& model_loader, TensorExportJ
 
 static const TensorStorage* find_int8_scale_sibling(ModelLoader& model_loader,
                                                     const TensorStorage& tensor_storage) {
-    if (!tensor_storage.is_int8_tensorwise) {
+    if (!tensor_storage.is_int8_tensorwise && tensor_storage.type != GGML_TYPE_I8) {
         return nullptr;
     }
     auto& map = model_loader.get_tensor_storage_map();
@@ -342,11 +342,20 @@ static bool load_dequantized_int8_for_export(ModelLoader& model_loader,
 
 static bool load_tensor_for_export(ModelLoader& model_loader, TensorExportJob& job) {
     const TensorStorage& tensor_storage = job.info.storage;
-    if (tensor_storage.is_int8_tensorwise) {
+    // ComfyUI int8 weights may arrive without a .comfy_quant marker tensor, in which case
+    // is_int8_tensorwise is not set. Any I8 storage still needs scale-based dequantization
+    // (the runner path cannot convert raw I8), so fall back to a "<name>_scale" sibling.
+    if (tensor_storage.is_int8_tensorwise || tensor_storage.type == GGML_TYPE_I8) {
         const TensorStorage* scale = find_int8_scale_sibling(model_loader, tensor_storage);
         if (scale == nullptr) {
-            job.error = "int8 tensorwise weight '" + tensor_storage.name + "' has no weight_scale sibling";
+            job.error = "int8 tensor '" + tensor_storage.name + "' has no weight_scale sibling";
             return false;
+        }
+        if (!tensor_storage.is_int8_tensorwise) {
+            LOG_INFO("int8 tensor '%s' has no comfy_quant marker; dequantizing with %zu-value scale sibling, convrot=%d",
+                     tensor_storage.name.c_str(),
+                     (size_t)scale->nelements(),
+                     tensor_storage.int8_convrot ? 1 : 0);
         }
         return load_dequantized_int8_for_export(model_loader, job, *scale);
     }
@@ -476,6 +485,9 @@ static bool stream_tensor_data(ModelLoader& model_loader,
                     job.success = load_tensor_for_export(model_loader, job);
                 } catch (const std::exception& e) {
                     job.error   = e.what();
+                    job.success = false;
+                } catch (...) {
+                    job.error   = "unknown exception while exporting tensor";
                     job.success = false;
                 }
 

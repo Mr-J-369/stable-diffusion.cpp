@@ -1258,13 +1258,23 @@ bool ModelLoader::load_tensors(on_new_tensor_cb_t on_new_tensor_cb,
                         if (!imatrix.empty() && imatrix.size() != (size_t)tensor_storage.ne[0]) {
                             imatrix.clear();
                         }
-                        convert_tensor(const_cast<void*>(target_buf),
-                                       tensor_storage.type,
-                                       const_cast<void*>(convert_buf),
-                                       dst_tensor->type,
-                                       (int)tensor_storage.nelements() / (int)tensor_storage.ne[0],
-                                       (int)tensor_storage.ne[0],
-                                       std::move(imatrix));
+                        try {
+                            convert_tensor(const_cast<void*>(target_buf),
+                                           tensor_storage.type,
+                                           const_cast<void*>(convert_buf),
+                                           dst_tensor->type,
+                                           (int)tensor_storage.nelements() / (int)tensor_storage.ne[0],
+                                           (int)tensor_storage.ne[0],
+                                           std::move(imatrix));
+                        } catch (const std::exception& e) {
+                            LOG_ERROR("failed to convert tensor '%s' (%s -> %s): %s",
+                                      tensor_storage.name.c_str(),
+                                      ggml_type_name(tensor_storage.type),
+                                      ggml_type_name(dst_tensor->type),
+                                      e.what());
+                            failed = true;
+                            break;
+                        }
                     } else if (!can_zero_copy_mmap) {
                         convert_buf = read_buf;
                     }

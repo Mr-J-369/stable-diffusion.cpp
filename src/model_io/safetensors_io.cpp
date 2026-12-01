@@ -140,6 +140,32 @@ static bool read_comfy_quant_config(std::ifstream& file,
     return true;
 }
 
+// ComfyUI exporters sometimes write the .comfy_quant marker without the state-dict
+// prefix (e.g. marker 'layers.0.proj.ffn_down.comfy_quant' for the weight
+// 'model.diffusion_model.layers.0.proj.ffn_down.weight'). Prefer an exact module
+// match, then fall back to a unique dot-aligned suffix match.
+static std::unordered_map<std::string, ComfyQuantConfig>::const_iterator find_comfy_quant_config(
+    const std::unordered_map<std::string, ComfyQuantConfig>& configs,
+    const std::string& module_name) {
+    auto exact = configs.find(module_name);
+    if (exact != configs.end()) {
+        return exact;
+    }
+    std::unordered_map<std::string, ComfyQuantConfig>::const_iterator match = configs.end();
+    for (auto it = configs.begin(); it != configs.end(); ++it) {
+        const std::string& key = it->first;
+        if (module_name.size() > key.size() &&
+            module_name.compare(module_name.size() - key.size() - 1, key.size() + 1, "." + key) == 0) {
+            if (match != configs.end() && match->second.format != it->second.format) {
+                // ambiguous suffix match
+                return configs.end();
+            }
+            match = it;
+        }
+    }
+    return match;
+}
+
 // https://huggingface.co/docs/safetensors/index
 bool read_safetensors_file(const std::string& file_path,
                            std::vector<TensorStorage>& tensor_storages,
@@ -243,6 +269,11 @@ bool read_safetensors_file(const std::string& file_path,
         if (name == "__metadata__") {
             continue;
         }
+        // .comfy_quant payloads are quantization config, not model weights;
+        // they were consumed above and must not be exported into the output file.
+        if (ends_with(name, ".comfy_quant")) {
+            continue;
+        }
 
         std::string dtype    = tensor_info["dtype"];
         nlohmann::json shape = tensor_info["shape"];
@@ -321,7 +352,7 @@ bool read_safetensors_file(const std::string& file_path,
 
         if (ends_with(name, ".weight")) {
             const std::string module_name = name.substr(0, name.size() - std::string(".weight").size());
-            auto config                   = comfy_quant_configs.find(module_name);
+            auto config                   = find_comfy_quant_config(comfy_quant_configs, module_name);
             if (config != comfy_quant_configs.end() && config->second.format == "int8_tensorwise") {
                 if (type != GGML_TYPE_I8) {
                     set_error(error, "ComfyUI int8_tensorwise weight is not I8: '" + name + "'");
@@ -343,7 +374,7 @@ bool read_safetensors_file(const std::string& file_path,
             }
         } else if (ends_with(name, ".weight_scale")) {
             const std::string module_name = name.substr(0, name.size() - std::string(".weight_scale").size());
-            auto config                   = comfy_quant_configs.find(module_name);
+            auto config                   = find_comfy_quant_config(comfy_quant_configs, module_name);
             if (config != comfy_quant_configs.end() && config->second.format == "int8_tensorwise" &&
                 tensor_storage.n_dims == 2 && tensor_storage.ne[0] == 1) {
                 tensor_storage.ne[0]  = tensor_storage.ne[1];
