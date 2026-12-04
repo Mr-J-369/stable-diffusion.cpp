@@ -432,6 +432,7 @@ SDVersion ModelLoader::get_sd_version() const {
     bool is_xl                       = false;
     bool is_flux                     = false;
     bool is_flux2                    = false;
+    bool has_distilled_guidance      = false;
     bool has_single_block_47         = false;
     bool is_wan                      = false;
     int64_t patch_embedding_channels = 0;
@@ -461,7 +462,7 @@ SDVersion ModelLoader::get_sd_version() const {
             return VERSION_CHROMA_RADIANCE;
         }
         if (tensor_storage.name.find("model.diffusion_model.distilled_guidance_layer.") != std::string::npos) {
-            return VERSION_CHROMA_RADIANCE;
+            has_distilled_guidance = true;
         }
         if (tensor_storage.name.find("model.diffusion_model.joint_blocks.") != std::string::npos) {
             return VERSION_SD3;
@@ -629,6 +630,9 @@ SDVersion ModelLoader::get_sd_version() const {
     }
 
     if (is_flux && !is_flux2) {
+        if (has_distilled_guidance) {
+            return VERSION_CHROMA;
+        }
         if (context_ebedding_weight.ne[0] == 3584) {
             return VERSION_LONGCAT;
         } else {

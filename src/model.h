@@ -32,6 +32,7 @@ enum SDVersion {
     VERSION_FLUX_CONTROLS,
     VERSION_FLEX_2,
     VERSION_CHROMA_RADIANCE,
+    VERSION_CHROMA,
     VERSION_WAN2,
     VERSION_WAN2_2_I2V,
     VERSION_WAN2_2_TI2V,
@@ -107,7 +108,8 @@ static inline bool sd_version_is_flux(SDVersion version) {
         version == VERSION_FLUX_CONTROLS ||
         version == VERSION_FLEX_2 ||
         version == VERSION_OVIS_IMAGE ||
-        version == VERSION_CHROMA_RADIANCE) {
+        version == VERSION_CHROMA_RADIANCE ||
+        version == VERSION_CHROMA) {
         return true;
     }
     return false;

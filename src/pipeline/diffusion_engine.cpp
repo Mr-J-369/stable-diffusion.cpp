@@ -71,6 +71,7 @@ const char* model_version_to_str[] = {
     "Flux Control",
     "Flex.2",
     "Chroma Radiance",
+    "Chroma",
     "Wan 2.x",
     "Wan 2.2 I2V",
     "Wan 2.2 TI2V",
